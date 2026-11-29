@@ -24,6 +24,25 @@ class HAPPO(OnPolicyBase):
         self.entropy_coef = args["entropy_coef"]
         self.use_max_grad_norm = args["use_max_grad_norm"]
         self.max_grad_norm = args["max_grad_norm"]
+        # Real action dimensions (1) and inert padded ones (0); None keeps every dimension.
+        self.real_action_mask = None
+
+    def set_real_action_mask(self, mask):
+        """Leave padded outputs that drive no equipment out of the importance ratio.
+
+        A padded output (an action dimension beyond the agent's own equipment) does not reach
+        the environment, so it is not part of the joint action whose ratio PPO clips. Its
+        log-ratio is set to 0, a factor of exp(0) = 1 in the product over dimensions
+        (action_aggregation 'prod'), so the ratio is the one of the real equipment only.
+        """
+        self.real_action_mask = None if mask is None else torch.as_tensor(mask, **self.tpdv)
+
+    def log_ratio(self, new_log_probs, old_log_probs):
+        """Per-dimension log importance ratio, zero on the padded dimensions."""
+        diff = new_log_probs - old_log_probs
+        if self.real_action_mask is not None and diff.shape[-1] == self.real_action_mask.shape[-1]:
+            diff = diff * self.real_action_mask
+        return diff
 
     def update(self, sample):
         """Update actor network.
@@ -64,7 +83,7 @@ class HAPPO(OnPolicyBase):
 
         # actor update
         imp_weights = getattr(torch, self.action_aggregation)(
-            torch.exp(action_log_probs - old_action_log_probs_batch),
+            torch.exp(self.log_ratio(action_log_probs, old_action_log_probs_batch)),
             dim=-1,
             keepdim=True,
         )

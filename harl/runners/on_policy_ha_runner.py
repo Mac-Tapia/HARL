@@ -115,7 +115,7 @@ class OnPolicyHARunner(OnPolicyBaseRunner):
             # update factor for next agent
             factor = factor * _t2n(
                 getattr(torch, self.action_aggregation)(
-                    torch.exp(new_actions_logprob - old_actions_logprob), dim=-1
+                    torch.exp(self.actor[agent_id].log_ratio(new_actions_logprob, old_actions_logprob)), dim=-1
                 ).reshape(
                     self.algo_args["train"]["episode_length"],
                     self.algo_args["train"]["n_rollout_threads"],
